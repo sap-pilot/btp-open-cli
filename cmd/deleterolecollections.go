@@ -113,7 +113,7 @@ and confirmation is required before any changes are made.`,
 
 		return applyRCPreviewAndRun(ctx, targets,
 			"Role collections to be deleted:", "This cannot be undone. Proceed? [y/N] ", "Deleting role collections...", "-", scopeNote,
-			skipConfirm,
+			skipConfirm, "",
 			func(ctx context.Context, apiURL, token string, rc xsuaa.RoleCollection) error {
 				return xsuaa.DeleteRoleCollection(ctx, apiURL, token, rc.Name)
 			})

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23.0 — 2026-12-02
+
+### Added
+
+- **`create-role-collections --missing-roles-option` — control what happens to a role collection with a missing role reference**
+
+  When a role collection being created references a role that doesn't exist in the target org (no matching app name/`roleTemplateName`/`role_name`), `--missing-roles-option` now chooses what happens instead of silently sending the stale, exported `roleTemplateAppId` as-is: `i`/`ignore` (the default) drops the unresolved reference and still creates the role collection with its other, resolved role references; `s`/`skip` skips creating that role collection entirely, leaving it untouched in the target org.
+
 ## v0.22.0 — 2026-11-19
 
 ### Added

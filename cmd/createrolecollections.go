@@ -49,6 +49,14 @@ there (create it first with 'bo create-roles' if needed).
 If a role collection with the same name already exists (HTTP 409), creation
 is skipped for it.
 
+If a role collection's role reference can't be matched to an existing role
+in the target org (see above), --missing-roles-option controls what
+happens to it:
+  - "i"/"ignore" (default): the unresolved role reference is dropped and
+    the role collection is still created with its other, resolved roles.
+  - "s"/"skip": the whole role collection is skipped — it is not created
+    at all.
+
 Without -y, a TOON preview of all role collections to be created is shown
 and confirmation is required before any changes are made.`,
 	Args: cobra.MaximumNArgs(1),
@@ -60,11 +68,20 @@ and confirmation is required before any changes are made.`,
 				return fmt.Errorf("role_collection_name_pattern cannot be empty")
 			}
 		}
+		missingRolesOption, _ := cmd.Flags().GetString("missing-roles-option")
+		switch strings.ToLower(strings.TrimSpace(missingRolesOption)) {
+		case "i", "ignore":
+			missingRolesOption = "ignore"
+		case "s", "skip":
+			missingRolesOption = "skip"
+		default:
+			return fmt.Errorf("invalid --missing-roles-option %q — must be one of: i, ignore, s, skip", missingRolesOption)
+		}
 		return runRoleCollectionsFileApply(cmd, pattern,
 			"Role collections to be created:",
 			"Proceed with role collection creation? [y/N] ",
 			"Creating role collections...",
-			"+",
+			"+", missingRolesOption,
 			func(ctx context.Context, apiURL, token string, rc xsuaa.RoleCollection) error {
 				return xsuaa.CreateRoleCollection(ctx, apiURL, token, rc)
 			})
@@ -77,4 +94,5 @@ func init() {
 	createRoleCollectionsCmd.Flags().String("role-collections", "", "Path to a role-collections JSON/TOON file produced by 'bo role-collections' (required)")
 	createRoleCollectionsCmd.MarkFlagRequired("role-collections") //nolint:errcheck
 	createRoleCollectionsCmd.Flags().BoolP("yes", "y", false, "Skip the confirmation prompt")
+	createRoleCollectionsCmd.Flags().String("missing-roles-option", "ignore", "What to do when a role collection references a role missing in the target org: i/ignore (drop the reference, still create the collection — default) or s/skip (skip creating that role collection)")
 }

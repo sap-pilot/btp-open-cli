@@ -63,7 +63,7 @@ and confirmation is required before any changes are made.`,
 			"Role collections to be updated:",
 			"Proceed with role collection update? [y/N] ",
 			"Updating role collections...",
-			"~",
+			"~", "",
 			func(ctx context.Context, apiURL, token string, rc xsuaa.RoleCollection) error {
 				return xsuaa.UpdateRoleCollection(ctx, apiURL, token, rc)
 			})

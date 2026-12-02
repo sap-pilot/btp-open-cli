@@ -1092,7 +1092,7 @@ regions:
 Create role collections (with their role references) in the XSUAA `apiaccess` service.
 
 ```
-bo create-role-collections [role_collection_name_pattern] --role-collections <role-collections.json> [-y]
+bo create-role-collections [role_collection_name_pattern] --role-collections <role-collections.json> [--missing-roles-option i|ignore|s|skip] [-y]
 ```
 
 `<role-collections.json>` (or `.toon`) is a JSON or TOON document in the same shape `bo role-collections` writes — `regions -> orgs -> roleCollections` (its `roles` field, if present, is ignored). It can be produced by `bo role-collections --format json`/`--format toon`, or hand-authored. Only the orgs referenced in the file have their XSUAA tokens resolved.
@@ -1103,6 +1103,8 @@ The orgs actually targeted depend on whether a default org scope is currently se
 
 If a role collection with the same name already exists (HTTP 409), creation is skipped for it.
 
+If a role collection's role reference can't be matched to an existing role in the target org, `--missing-roles-option` controls what happens to it: `i`/`ignore` (the default) drops the unresolved reference and still creates the role collection with its other, resolved roles; `s`/`skip` skips creating that role collection entirely instead.
+
 ```bash
 bo role-collections --org <org-guid> -o role-collections.json
 # ... edit role-collections.json ...
@@ -1110,6 +1112,9 @@ bo create-role-collections --role-collections role-collections.json -y
 
 # Only create role collections in the file whose name matches this pattern
 bo create-role-collections "Custom_*" --role-collections role-collections.json -y
+
+# Skip creating a role collection outright if any of its role references is missing in the target org
+bo create-role-collections --role-collections role-collections.json --missing-roles-option skip -y
 ```
 
 Without `-y`, a TOON preview of all role collections to be created is shown and confirmation is required before any changes are made.

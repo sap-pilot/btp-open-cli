@@ -230,6 +230,9 @@ func TestCreateRoleCollections_CreatesAndSkipsExisting(t *testing.T) {
 	const orgGUID, orgName, region = "org1", "my-org", "us10"
 	rcSrv, calls := newRCAdminServer(t, nil)
 	calls.conflictNames["Collection B"] = true
+	calls.existingRoles = []xsuaa.Role{
+		{RoleTemplateAppID: "xsuaa!t1", RoleTemplateName: "xsuaa_admin", Name: "Role A"},
+	}
 	setupTestEnvWithFullXsuaa(t, "https://api.cf."+region+".hana.ondemand.com", orgGUID, orgName, region, rcSrv.URL)
 
 	doc := testRCDoc(orgGUID, orgName, region)
@@ -318,6 +321,79 @@ func TestCreateRoleCollections_PatternFiltersFileEntries(t *testing.T) {
 	defer calls.mu.Unlock()
 	if len(calls.created) != 1 || calls.created[0].Name != "Collection A" {
 		t.Errorf("expected only Collection A created, got: %+v", calls.created)
+	}
+}
+
+func TestCreateRoleCollections_MissingRoleDefaultIgnoresReference(t *testing.T) {
+	const orgGUID, orgName, region = "org1", "my-org", "us10"
+	// No existingRoles set up — the file's "Role A" reference can't be
+	// resolved against the target org.
+	rcSrv, calls := newRCAdminServer(t, nil)
+	setupTestEnvWithFullXsuaa(t, "https://api.cf."+region+".hana.ondemand.com", orgGUID, orgName, region, rcSrv.URL)
+
+	doc := testRCDoc(orgGUID, orgName, region)
+	path := writeRCFile(t, "json", doc)
+
+	stdout, stderr, err := runCmd(t, "create-role-collections", "*A", "--role-collections", path, "--yes")
+	if err != nil {
+		t.Fatalf("create-role-collections failed: %v\nstderr: %s", err, stderr)
+	}
+	if !strings.Contains(stdout, "+ [us10] my-org / Collection A") {
+		t.Errorf("expected Collection A still created, got: %q", stdout)
+	}
+	if !strings.Contains(stderr, `role reference "Role A" not found`) {
+		t.Errorf("expected a warning about the unresolved role reference, got: %q", stderr)
+	}
+
+	calls.mu.Lock()
+	defer calls.mu.Unlock()
+	if len(calls.created) != 1 || len(calls.created[0].RoleReferences) != 0 {
+		t.Errorf("expected Collection A created with its unresolved role reference dropped, got: %+v", calls.created)
+	}
+}
+
+func TestCreateRoleCollections_MissingRoleOptionSkip(t *testing.T) {
+	const orgGUID, orgName, region = "org1", "my-org", "us10"
+	// No existingRoles set up — the file's "Role A" reference can't be
+	// resolved against the target org.
+	rcSrv, calls := newRCAdminServer(t, nil)
+	setupTestEnvWithFullXsuaa(t, "https://api.cf."+region+".hana.ondemand.com", orgGUID, orgName, region, rcSrv.URL)
+
+	doc := testRCDoc(orgGUID, orgName, region) // "Collection A" (has a role ref) and "Collection B" (doesn't)
+	path := writeRCFile(t, "json", doc)
+
+	stdout, stderr, err := runCmd(t, "create-role-collections", "--role-collections", path, "--missing-roles-option", "skip", "--yes")
+	if err != nil {
+		t.Fatalf("create-role-collections failed: %v\nstderr: %s", err, stderr)
+	}
+	if strings.Contains(stdout, "Collection A") {
+		t.Errorf("expected Collection A to be skipped (missing role reference), got: %q", stdout)
+	}
+	if !strings.Contains(stdout, "+ [us10] my-org / Collection B") {
+		t.Errorf("expected Collection B (no role references) still created, got: %q", stdout)
+	}
+	if !strings.Contains(stderr, "skipping role collection") {
+		t.Errorf("expected a warning about skipping Collection A, got: %q", stderr)
+	}
+
+	calls.mu.Lock()
+	defer calls.mu.Unlock()
+	if len(calls.created) != 1 || calls.created[0].Name != "Collection B" {
+		t.Errorf("expected only Collection B created, got: %+v", calls.created)
+	}
+}
+
+func TestCreateRoleCollections_InvalidMissingRolesOption(t *testing.T) {
+	const orgGUID, orgName, region = "org1", "my-org", "us10"
+	rcSrv, _ := newRCAdminServer(t, nil)
+	setupTestEnvWithFullXsuaa(t, "https://api.cf."+region+".hana.ondemand.com", orgGUID, orgName, region, rcSrv.URL)
+
+	doc := testRCDoc(orgGUID, orgName, region)
+	path := writeRCFile(t, "json", doc)
+
+	_, _, err := runCmd(t, "create-role-collections", "--role-collections", path, "--missing-roles-option", "bogus", "--yes")
+	if err == nil {
+		t.Fatal("expected an error for an invalid --missing-roles-option value")
 	}
 }
 
