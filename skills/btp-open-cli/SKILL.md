@@ -406,6 +406,15 @@ Read all of these before running any command from the "Write" list above.
       reference that's on the server but missing from the file is removed,
       not left alone. Confirm the file's `roleReferences` list for each
       collection is complete, not just the roles the user wants to add.
+    - **`create-role-collections` takes `--missing-roles-option
+      i|ignore|s|skip`** (default `ignore`) for when a role collection's
+      role reference can't be resolved against an existing role in the
+      target org: `ignore` drops just that reference and still creates the
+      role collection with its other, resolved roles; `skip` skips creating
+      that role collection entirely instead. `update-role-collections` and
+      `delete-role-collections` don't have this flag — an unresolved
+      reference on those is left unchanged (sent as exported), same as
+      before this flag existed.
     - `delete-roles`/`delete-role-collections` work two ways: a required
       `<name_pattern>` that discovers roles/collections across the normal
       org/space scope (same glob/substring/`!`-negation as

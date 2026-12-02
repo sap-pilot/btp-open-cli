@@ -249,16 +249,30 @@ func buildRCPreviewDoc(targets []rcTarget) rcrPreviewDoc {
 // matters whenever a role collection is being created/updated in a
 // different subaccount than the one it was exported from: a role reference
 // identifies a specific existing role, and that role's appId suffix is
-// specific to the subaccount it was created in. Targets are mutated in
-// place. If no matching role is found for a reference, or its org's role
-// list can't be fetched, that reference is left unchanged so the normal
-// create/update call still runs and surfaces whatever error (or success)
-// the literal exported appId produces.
-func resolveRoleReferenceAppIDs(ctx context.Context, targets []rcTarget) {
+// specific to the subaccount it was created in.
+//
+// missingRolesOption controls what happens when a reference can't be
+// resolved (no matching role in the target org), or its org's role list
+// can't be fetched at all:
+//   - "" (legacy — used by update-role-collections/delete-role-collections,
+//     which don't expose this choice): the reference is left unchanged, so
+//     the normal create/update call still runs and surfaces whatever error
+//     (or success) the literal exported appId produces.
+//   - "ignore": the unresolved reference is dropped from the role
+//     collection and the rest of it still gets created/updated.
+//   - "skip": the whole target (role collection) is dropped — it is not
+//     created/updated at all.
+//
+// Returns the resulting targets slice (unchanged length unless
+// missingRolesOption is "skip" and at least one target had an unresolved
+// reference).
+func resolveRoleReferenceAppIDs(ctx context.Context, targets []rcTarget, missingRolesOption string) []rcTarget {
 	rolesByAPIURL := make(map[string][]xsuaa.Role)
 	fetchFailed := make(map[string]bool)
+	skip := make(map[int]bool)
 
-	for i, t := range targets {
+	for i := range targets {
+		t := &targets[i]
 		if fetchFailed[t.APIURL] {
 			continue
 		}
@@ -274,12 +288,40 @@ func resolveRoleReferenceAppIDs(ctx context.Context, targets []rcTarget) {
 			}
 			rolesByAPIURL[t.APIURL] = roles
 		}
-		for j, ref := range t.RC.RoleReferences {
-			if resolved, ok := xsuaa.ResolveRoleAppID(roles, ref.RoleTemplateAppID, ref.RoleTemplateName, ref.Name); ok {
-				targets[i].RC.RoleReferences[j].RoleTemplateAppID = resolved
+
+		kept := make([]xsuaa.RoleReference, 0, len(t.RC.RoleReferences))
+		for _, ref := range t.RC.RoleReferences {
+			resolved, ok := xsuaa.ResolveRoleAppID(roles, ref.RoleTemplateAppID, ref.RoleTemplateName, ref.Name)
+			if ok {
+				ref.RoleTemplateAppID = resolved
+				kept = append(kept, ref)
+				continue
+			}
+			switch missingRolesOption {
+			case "skip":
+				fmt.Fprintf(os.Stderr, "  ! [%s] %s / %s: role reference %q not found in target org — skipping role collection\n",
+					t.RegionName, t.OrgName, t.RC.Name, ref.Name)
+				skip[i] = true
+			case "ignore":
+				fmt.Fprintf(os.Stderr, "  ! [%s] %s / %s: role reference %q not found in target org — ignoring it\n",
+					t.RegionName, t.OrgName, t.RC.Name, ref.Name)
+			default:
+				kept = append(kept, ref)
 			}
 		}
+		t.RC.RoleReferences = kept
 	}
+
+	if len(skip) == 0 {
+		return targets
+	}
+	result := make([]rcTarget, 0, len(targets)-len(skip))
+	for i, t := range targets {
+		if !skip[i] {
+			result = append(result, t)
+		}
+	}
+	return result
 }
 
 // applyRCPreviewAndRun shows a TOON preview of targets (unless
@@ -287,14 +329,22 @@ func resolveRoleReferenceAppIDs(ctx context.Context, targets []rcTarget) {
 // for confirmation, then calls fn for each target, reporting
 // ErrAlreadyExists/ErrNotFound as informational rather than failures.
 // successGlyph is the per-item prefix on success, e.g. "+", "~", "-".
+// missingRolesOption is passed straight through to
+// resolveRoleReferenceAppIDs (see its doc) — "" preserves the pre-existing
+// behavior for callers that don't expose this choice.
 func applyRCPreviewAndRun(
 	ctx context.Context,
 	targets []rcTarget,
 	previewHeader, confirmPrompt, progressHeader, successGlyph, scopeNote string,
 	skipConfirm bool,
+	missingRolesOption string,
 	fn func(ctx context.Context, apiURL, token string, rc xsuaa.RoleCollection) error,
 ) error {
-	resolveRoleReferenceAppIDs(ctx, targets)
+	targets = resolveRoleReferenceAppIDs(ctx, targets, missingRolesOption)
+	if len(targets) == 0 {
+		fmt.Fprintln(os.Stdout, "No role collections left to process — all were skipped due to missing role references (--missing-roles-option=skip).")
+		return nil
+	}
 
 	if !skipConfirm {
 		doc := buildRCPreviewDoc(targets)
@@ -339,11 +389,13 @@ func applyRCPreviewAndRun(
 // --role-collections, narrow to entries matching pattern (a comma-separated,
 // "!"-negatable pattern list matched against each role collection's name —
 // "*" matches every entry in the file), resolve targets, preview, confirm,
-// and apply fn.
+// and apply fn. missingRolesOption is forwarded to applyRCPreviewAndRun
+// (see resolveRoleReferenceAppIDs's doc) — "" preserves the pre-existing
+// behavior for callers that don't expose this choice.
 func runRoleCollectionsFileApply(
 	cmd *cobra.Command,
 	pattern string,
-	previewHeader, confirmPrompt, progressHeader, successGlyph string,
+	previewHeader, confirmPrompt, progressHeader, successGlyph, missingRolesOption string,
 	fn func(ctx context.Context, apiURL, token string, rc xsuaa.RoleCollection) error,
 ) error {
 	rcFile, _ := cmd.Flags().GetString("role-collections")
@@ -387,5 +439,5 @@ func runRoleCollectionsFileApply(
 	}
 	sortRCTargets(targets)
 
-	return applyRCPreviewAndRun(ctx, targets, previewHeader, confirmPrompt, progressHeader, successGlyph, scopeNote, skipConfirm, fn)
+	return applyRCPreviewAndRun(ctx, targets, previewHeader, confirmPrompt, progressHeader, successGlyph, scopeNote, skipConfirm, missingRolesOption, fn)
 }
